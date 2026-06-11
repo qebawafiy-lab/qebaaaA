@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simple Integration Calculator</title>
+    <script src="https://unpkg.com/d3@3/d3.min.js"></script>
+    <script src="https://unpkg.com/function-plot@1/dist/function-plot.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mathjs/11.8.0/math.js"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: #f5f7fb;
+            color: #333;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            box-sizing: border-box;
+        }
+        .calculator-container {
+            background: #ffffff;
+            border-radius: 12px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+            width: 100%;
+            max-width: 900px;
+            padding: 24px;
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 24px;
+        }
+        @media (min-width: 768px) {
+            .calculator-container {
+                grid-template-columns: 320px 1fr;
+            }
+        }
+        .sidebar {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+        h2 {
+            margin: 0 0 10px 0;
+            color: #1a1a1a;
+            font-size: 1.5rem;
+        }
+        .input-group {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+        label {
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: #666;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        input {
+            padding: 10px 12px;
+            border: 1px solid #ccd0d4;
+            border-radius: 6px;
+            font-size: 1rem;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+        input:focus {
+            border-color: #3182ce;
+            box-shadow: 0 0 0 3px rgba(49, 130, 206, 0.15);
+        }
+        .bounds-group {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+        }
+        .result-box {
+            background-color: #ebf8ff;
+            border: 1px solid #bee3f8;
+            border-radius: 8px;
+            padding: 16px;
+            margin-top: auto;
+        }
+        .result-title {
+            font-size: 0.9rem;
+            color: #2b6cb0;
+            font-weight: bold;
+            margin-bottom: 4px;
+        }
+        .result-value {
+            font-size: 1.6rem;
+            font-weight: 700;
+            color: #2b6cb0;
+            font-family: monospace;
+        }
+        .error-message {
+            color: #e53e3e;
+            background-color: #fff5f5;
+            border: 1px solid #fed7d7;
+            padding: 10px;
+            border-radius: 6px;
+            font-size: 0.9rem;
+            display: none;
+        }
+        .graph-container {
+            background: #fafafa;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+            min-height: 350px;
+        }
+        #plot {
+            width: 100%;
+            height: 100%;
+        }
+    </style>
+</head>
+<body>
+
+<div class="calculator-container">
+    <div class="sidebar">
+        <div>
+            <h2>Integral Calc</h2>
+            <p style="color:#718096; font-size:0.9rem; margin: 0 0 15px 0;">Definite Integration Visualizer</p>
+        </div>
+
+        <div class="input-group">
+            <label for="function-input">Function f(x)</label>
+            <input type="text" id="function-input" value="x^2 - 2x" placeholder="e.g., x^2, sin(x), exp(x)">
+        </div>
+
+        <div class="bounds-group">
+            <div class="input-group">
+                <label for="bound-a">Lower Bound (a)</label>
+                <input type="number" id="bound-a" value="0" step="any">
+            </div>
+            <div class="input-group">
+                <label for="bound-b">Upper Bound (b)</label>
+                <input type="number" id="bound-b" value="3" step="any">
+            </div>
+        </div>
+
+        <div id="error-box" class="error-message"></div>
+
+        <div class="result-box">
+            <div class="result-title">Definite Integral Value</div>
+            <div id="result" class="result-value">0.00</div>
+        </div>
+    </div>
+
+    <div class="graph-container">
+        <div id="plot"></div>
+    </div>
+</div>
+
+<script>
+    const functionInput = document.getElementById('function-input');
+    const boundAInput = document.getElementById('bound-a');
+    const boundBInput = document.getElementById('bound-b');
+    const resultDisplay = document.getElementById('result');
+    const errorBox = document.getElementById('error-box');
+
+    // Safe parsing and evaluation using math.js compiled functions
+    function evaluateFunction(compiledExpr, xValue) {
+        try {
+            return compiledExpr.evaluate({ x: xValue });
+        } catch (e) {
+            return 0;
+        }
+    }
+
+    // Simpson's Rule numerical integration
+    function integrate(compiledExpr, a, b, n = 1000) {
+        if (n % 2 !== 0) n++; // Simpson's rule requires an even number of intervals
+        const h = (b - a) / n;
+        
+        let sum = evaluateFunction(compiledExpr, a) + evaluateFunction(compiledExpr, b);
+        
+        for (let i = 1; i < n; i++) {
+            const x = a + i * h;
+            sum += evaluateFunction(compiledExpr, x) * (i % 2 === 0 ? 2 : 4);
+        }
+        
+        return (h / 3) * sum;
+    }
+
+    // Master update function to recalculate math and redraw the graph
+    function update() {
+        errorBox.style.display = 'none';
+        const rawFuncText = functionInput.value.trim();
+        const a = parseFloat(boundAInput.value);
+        const b = parseFloat(boundBInput.value);
+
+        if (!rawFuncText) return;
+        if (isNaN(a) || isNaN(b)) return;
+
+        try {
+            // Pre-compile math string for lightning-fast evaluations
+            const compiled = math.compile(rawFuncText);
+            
+            // 1. Calculate integral value
+            const integralValue = integrate(compiled, a, b);
+            
+            // Format result dynamically based on precision needed
+            if (Math.abs(integralValue) < 0.0001 && integralValue !== 0) {
+                resultDisplay.textContent = integralValue.toExponential(4);
+            } else {
+                resultDisplay.textContent = Number(integralValue.toFixed(4)).toString();
+            }
+
+            // 2. Render Graph with Shaded Integral Region
+            // FunctionPlot expects text patterns it inherently understands, math.js is more flexible.
+            // We map common expressions to function-plot strings if necessary, but basic ones work natively.
+            functionPlot({
+                target: '#plot',
+                width: document.getElementById('plot').offsetWidth,
+                height: 400,
+                yAxis: { domain: [-5, 5] },
+                xAxis: { domain: [-4, 6] },
+                grid: true,
+                data: [
+                    {
+                        // Main function curve
+                        fn: rawFuncText,
+                        color: '#3182ce',
+                        graphType: 'polyline'
+                    },
+                    {
+                        // Shaded area under the curve between bounds 'a' and 'b'
+                        fn: rawFuncText,
+                        color: 'rgba(49, 130, 206, 0.25)',
+                        closed: true, // closes path back to x-axis to create shading
+                        range: [Math.min(a, b), Math.max(a, b)],
+                        graphType: 'polyline'
+                    }
+                ]
+            });
+
+        } catch (error) {
+            errorBox.textContent = "Invalid expression. Use standard syntax like x^2, sin(x), 2*x.";
+            errorBox.style.display = 'block';
+            resultDisplay.textContent = "Error";
+        }
+    }
+
+    // Add event listeners for real-time keystroke tracking and adjustments
+    [functionInput, boundAInput, boundBInput].forEach(element => {
+        element.addEventListener('input', update);
+    });
+
+    // Initial load execution
+    window.addEventListener('resize', update);
+    update();
+</script>
+
+</body>
+</html>
